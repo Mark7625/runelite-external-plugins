@@ -70,7 +70,7 @@ public class XpGlobesOverlay extends Overlay {
 	private final TooltipManager tooltipManager;
 	private final SpriteManager spriteManager;
 	private final Tooltip xpTooltip = new Tooltip(new PanelComponent());
-	private final Map<XpGlobe, Double> globeXPositions = new HashMap<>();
+	private final Map<XpGlobe, Double> globePositions = new HashMap<>();
 	private static final Color DARK_OVERLAY_COLOR = new Color(0, 0, 0, 180);
 
 	private static final long XP_DROP_DURATION_MS = 1800;
@@ -211,7 +211,7 @@ public class XpGlobesOverlay extends Overlay {
 
 		boolean animateReposition = config.animateOrbReposition();
 		if (!animateReposition) {
-			globeXPositions.clear();
+			globePositions.clear();
 		} else {
 			cleanupGlobePositions(xpGlobes);
 		}
@@ -219,47 +219,58 @@ public class XpGlobesOverlay extends Overlay {
 		int n = xpGlobes.size();
 		int xpDropOffset = config.xpDropOffset();
 
-		// Width the orbs actually occupy, and the width the overlay reserves for them.
-		// Middle/Right anchoring reserves room for the maximum number of orbs so the
-		// anchor point stays put as orbs are added and removed; Left grows rightwards
-		// from a fixed left edge, so it only ever needs the current width.
-		int contentWidth = orbsWidth(n, globeWidth, orbSpacing);
-		int layoutWidth = contentWidth;
-		int anchorOffset = 0;
+		boolean vertical = config.orbOrientation() == RemasteredXpGlobesConfig.OrbOrientation.VERTICAL;
+		int orbSize = vertical ? globeHeight : globeWidth;
+
+		// Space the orbs actually occupy along the layout axis, and the space the overlay
+		// reserves for them. The overlay always reserves room for the maximum number of
+		// orbs: the renderer re-places the overlay whenever its reported size changes, so
+		// a box that grew with the orb count would drag every anchor around with it.
+		int contentExtent = orbsExtent(n, orbSize, orbSpacing);
+		int layoutExtent = Math.max(contentExtent, orbsExtent(Math.max(1, config.maximumGlobes()), orbSize, orbSpacing));
 
 		RemasteredXpGlobesConfig.OrbAnchor anchor = config.orbAnchor();
-		if (anchor != RemasteredXpGlobesConfig.OrbAnchor.LEFT) {
-			int maxGlobes = Math.max(1, config.maximumGlobes());
-			layoutWidth = Math.max(contentWidth, orbsWidth(maxGlobes, globeWidth, orbSpacing));
-			anchorOffset = anchor == RemasteredXpGlobesConfig.OrbAnchor.RIGHT
-					? layoutWidth - contentWidth
-					: (layoutWidth - contentWidth) / 2;
+		int anchorOffset;
+		switch (anchor) {
+			case RIGHT:
+				anchorOffset = layoutExtent - contentExtent;
+				break;
+			case CENTER:
+				anchorOffset = (layoutExtent - contentExtent) / 2;
+				break;
+			default:
+				anchorOffset = 0;
+				break;
 		}
 
 		double[] orbPositions = new double[n];
 		for (int i = 0; i < n; i++) {
 			XpGlobe xpGlobe = xpGlobes.get(i);
-			double targetX = PROGRESS_ARC_OFFSET + anchorOffset + i * (globeWidth + orbSpacing);
-			double currentX;
+			double target = anchorOffset + i * (orbSize + orbSpacing);
+			double current;
 			if (!animateReposition) {
-				currentX = targetX;
+				current = target;
 			} else {
-				currentX = globeXPositions.getOrDefault(xpGlobe, targetX);
-				double diffX = targetX - currentX;
-				double step = Math.max(1.0, globeWidth * 0.2);
-				if (Math.abs(diffX) <= step) {
-					currentX = targetX;
+				current = globePositions.getOrDefault(xpGlobe, target);
+				double diff = target - current;
+				double step = Math.max(1.0, orbSize * 0.2);
+				if (Math.abs(diff) <= step) {
+					current = target;
 				} else {
-					currentX += Math.signum(diffX) * step;
+					current += Math.signum(diff) * step;
 				}
-				globeXPositions.put(xpGlobe, currentX);
+				globePositions.put(xpGlobe, current);
 			}
-			orbPositions[i] = currentX;
+			orbPositions[i] = current;
 		}
 
 		if (config.enableXpDrops()) {
-			int xpDropCenterX = anchorOffset + contentWidth / 2;
-			int xpDropCenterY = baseY + globeHeight + xpDropOffset;
+			int xpDropCenterX = vertical
+					? PROGRESS_ARC_OFFSET + globeWidth / 2
+					: PROGRESS_ARC_OFFSET + anchorOffset + contentExtent / 2;
+			int xpDropCenterY = vertical
+					? baseY + anchorOffset + contentExtent + xpDropOffset
+					: baseY + globeHeight + xpDropOffset;
 			processPendingXpDrops();
 			long now = System.currentTimeMillis();
 			activeDrops.removeIf(drop -> now - drop.spawnTime > XP_DROP_DURATION_MS);
@@ -275,24 +286,26 @@ public class XpGlobesOverlay extends Overlay {
 			Composite oldComposite = graphics.getComposite();
 			graphics.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) alpha));
 
-			int drawX = (int) Math.round(orbPositions[index]);
+			int orbPosition = (int) Math.round(orbPositions[index]);
+			int drawX = vertical ? PROGRESS_ARC_OFFSET : PROGRESS_ARC_OFFSET + orbPosition;
+			int drawY = vertical ? baseY + orbPosition : baseY;
 
-			graphics.drawImage(scaledGlobeImage, drawX, baseY, null);
+			graphics.drawImage(scaledGlobeImage, drawX, drawY, null);
 
 			double scaleFactor = config.orbScale() / 100.0;
 			int circleSize = (int) (157 * scaleFactor);
 			int circleX = drawX + (int) (31 * scaleFactor);
-			int circleY = baseY + (int) (26 * scaleFactor);
+			int circleY = drawY + (int) (26 * scaleFactor);
 			Ellipse2D backgroundCircle = new Ellipse2D.Double(circleX, circleY, circleSize, circleSize);
 
 			double targetProgress = getXpProgress(xpGlobe);
 			double animatedProgress = updateAnimatedProgress(xpGlobe, targetProgress);
 
 			if (animatedProgress > 0) {
-				drawProgressArc(graphics, scaledArcImage, drawX, globeWidth, globeHeight, animatedProgress);
+				drawProgressArc(graphics, scaledArcImage, drawX, drawY, globeWidth, globeHeight, animatedProgress);
 			}
 
-			drawSkillImage(graphics, xpGlobe, drawX, globeWidth, globeHeight);
+			drawSkillImage(graphics, xpGlobe, drawX, drawY);
 
 			if (backgroundCircle.contains(mouseX, mouseY)) {
 				if (config.showPercentOnHover()) {
@@ -307,18 +320,19 @@ public class XpGlobesOverlay extends Overlay {
 			index++;
 		}
 
-		int height = globeWidth + PROGRESS_ARC_OFFSET * 2;
+		int width = (vertical ? globeWidth : layoutExtent) + PROGRESS_ARC_OFFSET * 2;
+		int height = (vertical ? layoutExtent : globeHeight) + PROGRESS_ARC_OFFSET * 2;
 		if (config.enableXpDrops()) {
 			height += xpDropOffset + 80;
 		}
-		return new Dimension(layoutWidth, height);
+		return new Dimension(width, height);
 	}
 
-	private static int orbsWidth(int count, int globeWidth, int orbSpacing) {
+	private static int orbsExtent(int count, int orbSize, int orbSpacing) {
 		if (count <= 0) {
 			return 0;
 		}
-		return (count * (globeWidth + PROGRESS_ARC_OFFSET)) + (orbSpacing * (count - 1));
+		return (count * (orbSize + PROGRESS_ARC_OFFSET)) + (orbSpacing * (count - 1));
 	}
 
 	private void processPendingXpDrops() {
@@ -513,7 +527,7 @@ public class XpGlobesOverlay extends Overlay {
 		return newProgress;
 	}
 
-	private void drawProgressArc(Graphics2D graphics, BufferedImage arcImage, int x, int width, int height, double progress) {
+	private void drawProgressArc(Graphics2D graphics, BufferedImage arcImage, int x, int y, int width, int height, double progress) {
 		if (progress <= 0 || arcImage == null) {
 			return;
 		}
@@ -521,11 +535,10 @@ public class XpGlobesOverlay extends Overlay {
 		Shape oldClip = graphics.getClip();
 		double arcExtent = -ARC_FULL_CIRCLE * progress;
 
-		int baseY = PROGRESS_ARC_OFFSET + config.verticalOffset();
-		Arc2D.Double clipArc = new Arc2D.Double(x, baseY, width, height, ARC_START_ANGLE, arcExtent, Arc2D.PIE);
+		Arc2D.Double clipArc = new Arc2D.Double(x, y, width, height, ARC_START_ANGLE, arcExtent, Arc2D.PIE);
 
 		graphics.setClip(clipArc);
-		graphics.drawImage(arcImage, x, baseY, null);
+		graphics.drawImage(arcImage, x, y, null);
 		graphics.setClip(oldClip);
 	}
 
@@ -551,16 +564,15 @@ public class XpGlobesOverlay extends Overlay {
 		graphics.setFont(oldFont);
 	}
 
-	private void drawSkillImage(Graphics2D graphics, XpGlobe xpGlobe, int x, int orbWidth, int orbHeight) {
+	private void drawSkillImage(Graphics2D graphics, XpGlobe xpGlobe, int x, int y) {
 		BufferedImage skillImage = getScaledSkillIcon(xpGlobe);
 		if (skillImage == null) {
 			return;
 		}
 		double scaleFactor = config.orbScale() / 100.0;
-		int baseY = PROGRESS_ARC_OFFSET + config.verticalOffset();
 		double iconAreaSize = ICON_AREA_SIZE_BASE * scaleFactor;
 		double iconAreaX = x + 53.0 * scaleFactor;
-		double iconAreaY = baseY + 48.0 * scaleFactor;
+		double iconAreaY = y + 48.0 * scaleFactor;
 		int iconWidth = skillImage.getWidth();
 		int iconHeight = skillImage.getHeight();
 		int iconX = (int) Math.round(iconAreaX + (iconAreaSize - iconWidth) / 2.0);
@@ -618,11 +630,11 @@ public class XpGlobesOverlay extends Overlay {
 	}
 
 	private void cleanupGlobePositions(List<XpGlobe> xpGlobes) {
-		if (globeXPositions.isEmpty()) {
+		if (globePositions.isEmpty()) {
 			return;
 		}
 
-		globeXPositions.keySet().removeIf(globe -> !xpGlobes.contains(globe));
+		globePositions.keySet().removeIf(globe -> !xpGlobes.contains(globe));
 	}
 
 	private String formatTooltipNumber(long n) {

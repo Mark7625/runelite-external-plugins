@@ -291,9 +291,9 @@ public interface RemasteredXpGlobesConfig extends Config {
 	 * Controls which point multiple orbs cascade from.
 	 */
 	enum OrbAnchor {
-		LEFT("Left"),
+		LEFT("Left / Top"),
 		CENTER("Middle"),
-		RIGHT("Right");
+		RIGHT("Right / Bottom");
 
 		private final String name;
 
@@ -310,13 +310,44 @@ public interface RemasteredXpGlobesConfig extends Config {
 	@ConfigItem(
 			keyName = "orbAnchor",
 			name = "Orb anchor",
-			description = "Point that orbs cascade from when more than one is shown. Left: cascade right. Middle: grow out from the centre. Right: cascade left.",
+			description = "Point that orbs cascade from when more than one is shown. Horizontal: cascade right, grow out from the centre, or cascade left. Vertical: cascade down, grow out from the middle, or cascade up.",
 			section = progressOrbsSection,
 			position = 28
 	)
 	default OrbAnchor orbAnchor()
 	{
 		return OrbAnchor.LEFT;
+	}
+
+	/**
+	 * Controls which axis multiple orbs are laid out along.
+	 */
+	enum OrbOrientation {
+		HORIZONTAL("Horizontal"),
+		VERTICAL("Vertical");
+
+		private final String name;
+
+		OrbOrientation(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public String toString() {
+			return name;
+		}
+	}
+
+	@ConfigItem(
+			keyName = "orbOrientation",
+			name = "Orb orientation",
+			description = "Axis the orbs are laid out along. Horizontal: a row. Vertical: a column.",
+			section = progressOrbsSection,
+			position = 29
+	)
+	default OrbOrientation orbOrientation()
+	{
+		return OrbOrientation.HORIZONTAL;
 	}
 
 	@ConfigItem(

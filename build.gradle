@@ -27,10 +27,10 @@ dependencies {
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.30'
 
 }
-def pluginMainClass = 'io.mark.example.ExamplePluginLauncher'
+def pluginMainClass = 'io.mark.globes.XpGlobePluginLauncher'
 
 
-group = 'io.mark.example'
+group = 'io.mark.globes'
 version = '1.0'
 
 tasks.withType(JavaCompile).configureEach {
